@@ -1,6 +1,6 @@
 {
   "name": "fsim",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Find similarly-named files.",
   "type": "module",
   "main": "./build/index.js",

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fsim } from '../src/fsim.ts';
 import {
+  editionKey,
   isbnKey,
   normalizeIsbn,
   splitSuspiciousGroups,
@@ -45,6 +46,51 @@ test('isbnKey normalizes ISBN-10 to ISBN-13 and detects differing ISBNs', () => 
     isbnKey('Book 9781111111112'),
   );
   assert.equal(isbnKey('Book with no ISBN'), '');
+});
+
+test('editionKey extracts numbered and revision edition markers', () => {
+  assert.equal(editionKey('Title, 2ed'), '2');
+  assert.equal(editionKey('Title, 3rd ed.'), '3');
+  assert.equal(editionKey('Title, 2nd edition'), '2');
+  assert.equal(editionKey('Title, First Edition'), '1');
+  assert.equal(editionKey('Title, Second Edition'), '2');
+  assert.equal(editionKey('Title, Revised and Expanded Edition'), 'expanded,revised');
+  assert.equal(editionKey('Title, New Edition'), 'new edition');
+  assert.equal(editionKey('Title, International Edition'), 'international edition');
+  assert.equal(editionKey('Title with no marker'), '');
+});
+
+test('splitSuspiciousGroups keeps same-volume edition differences out of ISBN splitting', () => {
+  const complete = [[1], [0]];
+  // Edition marker differs (2 vs missing): keep the group despite differing ISBNs.
+  const differingEditions = [
+    'Beta Book, 2ed (2020) 9781111111111',
+    'Beta Book (2020) 9782222222222',
+  ];
+  assert.deepEqual(
+    splitSuspiciousGroups([[0, 1]], complete, differingEditions),
+    [[0, 1]],
+  );
+
+  // Same explicit edition: ISBN split still applies.
+  const sameEdition = [
+    'Beta Book, 2ed (2020) 9781111111111',
+    'Beta Book, 2nd edition (2020) 9782222222222',
+  ];
+  assert.deepEqual(
+    splitSuspiciousGroups([[0, 1]], complete, sameEdition),
+    [],
+  );
+
+  // Volume split happens before the edition short-circuit.
+  const volumeAndEdition = [
+    'Beta Book Volume 1, 2ed (2020) 9781111111111',
+    'Beta Book Volume 2 (2020) 9782222222222',
+  ];
+  assert.deepEqual(
+    splitSuspiciousGroups([[0, 1]], complete, volumeAndEdition),
+    [],
+  );
 });
 
 test('splitSuspiciousGroups partitions by volume before ISBN and re-applies adjacency', () => {
@@ -146,6 +192,33 @@ test('fsim splits differing ISBNs but keeps equivalent ISBN-10/ISBN-13', () => {
     );
   } finally {
     removeDir(dir);
+  }
+});
+
+test('fsim keeps differing editions within a volume bucket but still splits volumes first', () => {
+  const dir = makeTempDir();
+  try {
+    writeEmptyFiles(dir, [
+      'Beta Culinary Recipes - Jones, 1st ed (2020) 9781111111111.pdf',
+      'Beta Culinary Recipes - Jones, 2ed (2020) 9782222222222.pdf',
+    ]);
+    assert.deepEqual(fsim({ dir, minRating: 0.7 }), [[
+      'Beta Culinary Recipes - Jones, 1st ed (2020) 9781111111111.pdf',
+      'Beta Culinary Recipes - Jones, 2ed (2020) 9782222222222.pdf',
+    ]]);
+  } finally {
+    removeDir(dir);
+  }
+
+  const volumeDir = makeTempDir();
+  try {
+    writeEmptyFiles(volumeDir, [
+      'Alpha Astronomy Handbook Volume 1, 2ed.txt',
+      'Alpha Astronomy Handbook Volume 2.txt',
+    ]);
+    assert.deepEqual(fsim({ dir: volumeDir, minRating: 0.7 }), []);
+  } finally {
+    removeDir(volumeDir);
   }
 });
 

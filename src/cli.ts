@@ -25,7 +25,7 @@ const cli = meow(`
     -m, --minimum             minimum similarity rating between 0.0 and 1.0 (default: ${DEFAULT_MIN_RATING})
     -s, --separator           separator between similar sets (default: ${DEFAULT_SEPARATOR})
     -i, --ignore              path to ignore file (default: .fsimignore next to target)
-    --split-suspicious        split groups differing in volume/ISBN (default: enabled; disable with --no-split-suspicious)
+    --split-suspicious        split suspicious volume/ISBN groups; keep edition variants (default: enabled; disable with --no-split-suspicious)
     -h, --help                show usage information
     -v, --version             show version information
 `, {

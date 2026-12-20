@@ -171,6 +171,49 @@ export function isbnKey(stem: string): string {
   return [...values].sort(compareStrings).join(',');
 }
 
+const EDITION_WORD_NUMBERS: Record<string, string> = {
+  first: '1',
+  second: '2',
+  third: '3',
+  fourth: '4',
+  fifth: '5',
+  sixth: '6',
+  seventh: '7',
+  eighth: '8',
+  ninth: '9',
+  tenth: '10',
+};
+
+const EDITION_NUMBER_PATTERN =
+  /(?<![0-9A-Za-z])(\d{1,2})\s*(?:st|nd|rd|th)?\s*(?:ed|edition|ed\.)(?![A-Za-z])/gi;
+
+const EDITION_WORD_PATTERN =
+  /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+edition\b/gi;
+
+const EDITION_REVISION_PATTERN =
+  /\b(revised|expanded|enlarged|updated|new\s+edition|international\s+edition)\b/gi;
+
+/**
+ * Extract a canonical, sorted key for explicit edition markers found in a
+ * filename stem: numbered editions (`2ed`, `2nd edition`, `First Edition`)
+ * and revision markers (`Revised`, `Expanded`, `Updated`, `New Edition`,
+ * `International Edition`). Returns an empty string when no marker is
+ * present.
+ */
+export function editionKey(stem: string): string {
+  const values = new Set<string>();
+  for (const match of stem.matchAll(EDITION_NUMBER_PATTERN)) {
+    values.add(String(Number(match[1])));
+  }
+  for (const match of stem.matchAll(EDITION_WORD_PATTERN)) {
+    values.add(EDITION_WORD_NUMBERS[match[1]!.toLowerCase()]!);
+  }
+  for (const match of stem.matchAll(EDITION_REVISION_PATTERN)) {
+    values.add(match[1]!.toLowerCase().replace(/\s+/g, ' '));
+  }
+  return [...values].sort(compareStrings).join(',');
+}
+
 function partition(
   members: number[],
   keyOf: (id: number) => string,
@@ -227,12 +270,19 @@ function componentsWithin(
 /**
  * Second pass applied to first-pass groups.
  *
- * A group is suspicious when membership differs in explicit volume/part
- * markers, or all files have normalized ISBNs and those differ. Suspicious
- * groups are partitioned by volume key first, then by normalized ISBN key
- * within each volume bucket. The original similarity graph (or a complete
- * graph when `adjacency` is null) is re-applied inside every bucket, and
- * resulting components of size < 2 are dropped.
+ * Order of operations:
+ *  1. Partition by explicit volume/part key when those differ. Volume
+ *     differences make a group suspicious.
+ *  2. Within each volume bucket, compare explicit edition markers. If they
+ *     differ (a missing marker counts as its own value), the bucket is NOT
+ *     suspicious and is kept intact even when normalized ISBNs differ. This
+ *     short-circuit keeps subsequent editions of the same work as related
+ *     matches rather than hiding them.
+ *  3. Otherwise, if all files have ISBNs and normalized ISBNs differ, the
+ *     bucket is suspicious and is partitioned by normalized ISBN.
+ *  4. Re-apply the original similarity graph (or a complete graph when
+ *     `adjacency` is null) inside every resulting bucket and drop components
+ *     of size < 2.
  */
 export function splitSuspiciousGroups(
   groups: number[][],
@@ -250,15 +300,22 @@ export function splitSuspiciousGroups(
     );
 
     for (const volumeBucket of volumeBuckets) {
-      const isbnBuckets = partition(
-        volumeBucket,
-        (id) => isbnKey(stems[id]!),
-        (keys) =>
-          keys.every((key) => key.length > 0) &&
-          new Set(keys).size > 1,
-      );
+      let finalBuckets: number[][];
+      const editionKeys = volumeBucket.map((id) => editionKey(stems[id]!));
+      if (new Set(editionKeys).size > 1) {
+        // Differing editions short-circuit the suspicious (ISBN) evaluation.
+        finalBuckets = [volumeBucket];
+      } else {
+        finalBuckets = partition(
+          volumeBucket,
+          (id) => isbnKey(stems[id]!),
+          (keys) =>
+            keys.every((key) => key.length > 0) &&
+            new Set(keys).size > 1,
+        );
+      }
 
-      for (const bucket of isbnBuckets) {
+      for (const bucket of finalBuckets) {
         if (bucket.length < 2) {
           continue;
         }

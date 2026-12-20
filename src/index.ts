@@ -19,6 +19,7 @@ export {
 export { findSimilarAdjacency } from './similarity.ts';
 export { groupComplete, groupFiles } from './group.ts';
 export {
+  editionKey,
   isbnKey,
   normalizeIsbn,
   splitSuspiciousGroups,

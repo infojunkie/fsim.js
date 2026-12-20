@@ -616,6 +616,34 @@ function isbnKey(stem) {
   }
   return [...values].sort(compareStrings).join(",");
 }
+var EDITION_WORD_NUMBERS = {
+  first: "1",
+  second: "2",
+  third: "3",
+  fourth: "4",
+  fifth: "5",
+  sixth: "6",
+  seventh: "7",
+  eighth: "8",
+  ninth: "9",
+  tenth: "10"
+};
+var EDITION_NUMBER_PATTERN = /(?<![0-9A-Za-z])(\d{1,2})\s*(?:st|nd|rd|th)?\s*(?:ed|edition|ed\.)(?![A-Za-z])/gi;
+var EDITION_WORD_PATTERN = /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+edition\b/gi;
+var EDITION_REVISION_PATTERN = /\b(revised|expanded|enlarged|updated|new\s+edition|international\s+edition)\b/gi;
+function editionKey(stem) {
+  const values = /* @__PURE__ */ new Set();
+  for (const match of stem.matchAll(EDITION_NUMBER_PATTERN)) {
+    values.add(String(Number(match[1])));
+  }
+  for (const match of stem.matchAll(EDITION_WORD_PATTERN)) {
+    values.add(EDITION_WORD_NUMBERS[match[1].toLowerCase()]);
+  }
+  for (const match of stem.matchAll(EDITION_REVISION_PATTERN)) {
+    values.add(match[1].toLowerCase().replace(/\s+/g, " "));
+  }
+  return [...values].sort(compareStrings).join(",");
+}
 function partition(members, keyOf, shouldPartition) {
   const keys = members.map(keyOf);
   if (!shouldPartition(keys)) {
@@ -668,12 +696,18 @@ function splitSuspiciousGroups(groups, adjacency, stems) {
       (keys) => keys.some((key) => key.length > 0) && new Set(keys).size > 1
     );
     for (const volumeBucket of volumeBuckets) {
-      const isbnBuckets = partition(
-        volumeBucket,
-        (id) => isbnKey(stems[id]),
-        (keys) => keys.every((key) => key.length > 0) && new Set(keys).size > 1
-      );
-      for (const bucket of isbnBuckets) {
+      let finalBuckets;
+      const editionKeys = volumeBucket.map((id) => editionKey(stems[id]));
+      if (new Set(editionKeys).size > 1) {
+        finalBuckets = [volumeBucket];
+      } else {
+        finalBuckets = partition(
+          volumeBucket,
+          (id) => isbnKey(stems[id]),
+          (keys) => keys.every((key) => key.length > 0) && new Set(keys).size > 1
+        );
+      }
+      for (const bucket of finalBuckets) {
         if (bucket.length < 2) {
           continue;
         }
@@ -754,6 +788,7 @@ export {
   DEFAULT_MIN_RATING,
   DEFAULT_SEPARATOR,
   buildFileBlocks,
+  editionKey,
   encodeCorpus,
   findSimilarAdjacency,
   fsim,
