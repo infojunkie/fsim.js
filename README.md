@@ -8,25 +8,71 @@ A console tool to find similarly-named files.
 ```
 npm i -g fsim
 fsim /path/to/files
-// TCP-IP Illustrated, Volume 1: The Protocols - W. Richard Stevens.txt
-// TCP-IP Illustrated, Volume 2: The Implementation - W. Richard Stevens.pdf
-// --
-// The Art of Computer Programming, Vol. 1: Fundamental Algorithms - Donald E. Knuth.txt
-// The Art of Computer Programming, Vol. 2: Seminumerical Algorithms - Donald E. Knuth.epub
+// Hector Zenil - A Computable Universe. Understanding and Exploring Nature as Computation (2012) 9814374296.pdf
+// Hector Zenil - A Computable Universe. Understanding and Exploring Nature as Computation (2013) 9789814374293.pdf
 // --
 ```
 
 ## Usage
 ```
-  Usage: fsim /path/to/files
+  Usage: fsim /path/to/files-or-listing
 
   Options:
     -r, --recursive           recurse into subdirectories (default: no recursion)
     -m, --minimum             minimum similarity rating between 0.0 and 1.0 (default: 0.7)
     -s, --separator           separator between similar sets (default: --)
-    -c, --cache               use a per-directory cache of bigrams (default: no cache)
+    -i, --ignore              path to ignore file (default: .fsimignore next to target)
+    --split-suspicious        split groups differing in volume/ISBN (default: enabled; disable with --no-split-suspicious)
     -h, --help                show usage information
     -v, --version             show version information
 ```
 
-If `fsim` finds a file `/path/to/files/.fsimignore` with the same format as its own output, it will read it and ignore the similar results that it finds contained therein. This is useful to ignore similarly-named files that are known to be different.
+Similarity is the Sørensen–Dice coefficient over filename bigrams. File
+extensions are stripped before comparison: a trailing `.` followed by 1–8
+ASCII letters/digits is treated as an extension, except for leading-dot
+names (e.g. `.fsimignore`).
+
+Files and directories whose names start with `.` or `@` are skipped. Results
+are deterministic: groups are sorted by their first relative path and members
+are sorted within each group.
+
+## Suspicious matches
+By default, groups produced by the similarity pass get a second pass that
+splits matches differing in volume/part markers or normalized ISBNs:
+
+- A group is suspicious if its files have differing explicit volume markers
+  (`Volume`, `Vol.`, `Tome`, `Book`, `Part`, `Band`, `Bd.`, Arabic
+  `الجزء` / `القسم` / `المجلد` / `الكتاب`, with digits, Roman numerals or
+  word numbers), or if all files have ISBNs and their normalized values
+  (ISBN-10 and ISBN-13 are treated as equivalent) differ.
+- Suspicious groups are partitioned by volume key first, then by normalized
+  ISBN within each volume bucket. The similarity metric is re-applied inside
+  each bucket, and groups with fewer than two files are dropped.
+- Missing or malformed ISBNs are not treated as an ISBN difference, and
+  title/subtitle/format/companion differences are left to `.fsimignore`.
+
+Use `--no-split-suspicious` (or `splitSuspicious: false` in the programmatic
+API) to disable this second pass and see the raw similarity groups.
+
+## Listing mode
+If the positional argument is a regular file instead of a directory, fsim
+reads it as a text listing of paths (one path per line). Paths are used
+verbatim for output, sorting and ignore matching, so no files need to exist
+on disk.
+
+- UTF-8, newline-delimited (CRLF line endings are accepted).
+- If the file contains NUL bytes it is read as NUL-delimited instead
+  (e.g. `find /path -type f -print0 > list.nul`).
+- Empty lines, duplicate entries, and entries where any path component starts
+  with `.` or `@` are skipped (`.` and `..` path segments are not treated as
+  hidden names).
+- `--recursive` is ignored in listing mode; the listing is already flat.
+- The ignore file defaults to `.fsimignore` in the listing file's directory;
+  use `-i/--ignore` to choose a different file.
+
+If `fsim` finds an ignore file with the same format as its own output, it will
+read it and ignore the similar results that it finds contained therein.
+Exclusions are symmetric: any two files listed in the same ignore block are
+never placed in the same output group, even transitively through other similar
+files. This is useful to ignore similarly-named files that are known to be
+different.
